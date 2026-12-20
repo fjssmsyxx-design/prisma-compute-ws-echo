@@ -1,11 +1,11 @@
 {
-  "name": "prisma-harbor",
-  "version": "1.0.0",
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "name": "prisma-harbor2",
   "packageManager": "npm@10.8.2",
   "scripts": {
     "start": "node server.js"
   },
-  "dependencies": {
-    "ws": "^8.18.0"
-  }
+  "version": "1.0.0"
 }
