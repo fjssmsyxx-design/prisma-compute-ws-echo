@@ -14,6 +14,20 @@ function sendJson(res, status, body) {
   res.end(payload);
 }
 
+const testPage = [
+  '<!doctype html><meta charset="utf-8"><title>WS echo test</title>',
+  '<pre id="log">connecting...</pre>',
+  '<script>',
+  'var log = document.getElementById("log");',
+  'function add(line) { log.textContent += String.fromCharCode(10) + line; }',
+  'var ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");',
+  'ws.onopen = function () { add("open"); ws.send("ping-prisma"); };',
+  'ws.onmessage = function (e) { add("message: " + e.data); };',
+  'ws.onerror = function () { add("error"); };',
+  'ws.onclose = function (e) { add("close " + e.code); };',
+  '</script>'
+].join('');
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://localhost');
   if (url.pathname === '/' || url.pathname === '/health' || url.pathname === '/healthz') {
@@ -28,17 +42,17 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/test') {
-    const html = '<!doctype html><meta charset="utf-8"><title>WS echo test</title><pre id="log">connecting...</pre><script>var log=document.getElementById("log");var ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws");ws.onopen=function(){log.textContent+="\nopen";ws.send("ping-prisma");};ws.onmessage=function(e){log.textContent+="\nmessage: "+e.data;};ws.onerror=function(){log.textContent+="\nerror";};ws.onclose=function(e){log.textContent+="\nclose "+e.code;};</script>';
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(html);
+    res.end(testPage);
     return;
   }
   sendJson(res, 404, { ok: false, error: 'not_found', path: url.pathname });
 });
 
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, path: '/ws' });
 
 wss.on('connection', (ws, req) => {
+  console.log('websocket connection', req.url);
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.send(JSON.stringify({
@@ -49,6 +63,7 @@ wss.on('connection', (ws, req) => {
     time: new Date().toISOString()
   }));
   ws.on('message', (data, isBinary) => {
+    console.log('websocket message', isBinary ? '<binary>' : data.toString());
     if (ws.readyState === WebSocket.OPEN) ws.send(data, { binary: isBinary });
   });
 });
