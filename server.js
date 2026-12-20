@@ -1,82 +1,35 @@
-const http = require('http');
-const { WebSocketServer, WebSocket } = require('ws');
-
-const port = Number(process.env.PORT || 3000);
-const startedAt = new Date().toISOString();
-
-function sendJson(res, status, body) {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(payload),
-    'cache-control': 'no-store'
-  });
-  res.end(payload);
-}
-
-const testPage = [
-  '<!doctype html><meta charset="utf-8"><title>WS echo test</title>',
-  '<pre id="log">connecting...</pre>',
-  '<script>',
-  'var log = document.getElementById("log");',
-  'function add(line) { log.textContent += String.fromCharCode(10) + line; }',
-  'var ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");',
-  'ws.onopen = function () { add("open"); ws.send("ping-prisma"); };',
-  'ws.onmessage = function (e) { add("message: " + e.data); };',
-  'ws.onerror = function () { add("error"); };',
-  'ws.onclose = function (e) { add("close " + e.code); };',
-  '</script>'
-].join('');
-
-const server = http.createServer((req, res) => {
-  const url = new URL(req.url || '/', 'http://localhost');
-  if (url.pathname === '/' || url.pathname === '/health' || url.pathname === '/healthz') {
-    sendJson(res, 200, {
-      ok: true,
-      service: 'prisma-compute-ws-echo',
-      region: process.env.PRISMA_REGION || null,
-      websocket: '/ws',
-      startedAt,
-      time: new Date().toISOString()
-    });
-    return;
-  }
-  if (url.pathname === '/test') {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(testPage);
-    return;
-  }
-  sendJson(res, 404, { ok: false, error: 'not_found', path: url.pathname });
-});
-
-const wss = new WebSocketServer({ server, path: '/ws' });
-
-wss.on('connection', (ws, req) => {
-  console.log('websocket connection', req.url);
-  ws.isAlive = true;
-  ws.on('pong', () => { ws.isAlive = true; });
-  ws.send(JSON.stringify({
-    type: 'hello',
-    service: 'prisma-compute-ws-echo',
-    region: process.env.PRISMA_REGION || null,
-    path: req.url,
-    time: new Date().toISOString()
-  }));
-  ws.on('message', (data, isBinary) => {
-    console.log('websocket message', isBinary ? '<binary>' : data.toString());
-    if (ws.readyState === WebSocket.OPEN) ws.send(data, { binary: isBinary });
-  });
-});
-
-const heartbeat = setInterval(() => {
-  for (const ws of wss.clients) {
-    if (ws.isAlive === false) { ws.terminate(); continue; }
-    ws.isAlive = false;
-    ws.ping();
-  }
-}, 25000);
-heartbeat.unref();
-
-server.listen(port, '0.0.0.0', () => {
-  console.log(`prisma-compute-ws-echo listening on ${port}`);
-});
+const http=require('http'),net=require('net'),tls=require('tls'),dns=require('dns').promises;
+const {WebSocketServer}=require('ws');
+const UUID=(process.env.UUID||'').replace(/-/g,'').toLowerCase();
+const PORT=process.env.PORT||8080;
+function probe(host,port,useTls){return new Promise(res=>{const t=Date.now();const s=useTls?tls.connect({host,port,servername:host,rejectUnauthorized:false}):net.connect({host,port});const done=(ok,extra)=>{try{s.destroy()}catch{};res({host,port,tls:!!useTls,ok,ms:Date.now()-t,...extra})};s.setTimeout(6000,()=>done(false,{err:'timeout'}));s.on('error',e=>done(false,{err:e.code||e.message}));s.on(useTls?'secureConnect':'connect',()=>done(true,useTls?{alpn:s.alpnProtocol||null}:{}));});}
+const server=http.createServer(async(req,res)=>{
+ if(req.url==='/health'){res.setHeader('content-type','application/json');return res.end(JSON.stringify({ok:true,service:'prisma-harbor',uuidSet:!!UUID}));}
+ if(req.url==='/probe'){const targets=[['www.gstatic.com',443,1],['50.39.199.184',1442,0],['74.101.116.127',1570,0],['www.vpngate.net',443,1]];
+  const out=[];for(const t of targets)out.push(await probe(...t));
+  let dnsOk=null;try{dnsOk=await dns.lookup('www.google.com')}catch(e){dnsOk={err:e.code}}
+  res.setHeader('content-type','application/json');return res.end(JSON.stringify({dns:dnsOk,probes:out},null,2));}
+ res.statusCode=404;res.end('not found');});
+const wss=new WebSocketServer({server,path:'/ch/us'});
+wss.on('connection',ws=>{
+ const hb=setInterval(()=>{if(ws.readyState===1)ws.ping()},25000);ws.on('close',()=>clearInterval(hb));
+ let stage=0,buf=Buffer.alloc(0),tcp=null;
+ ws.on('message',data=>{
+  if(stage===1){if(tcp&&!tcp.destroyed)tcp.write(data);return;}
+  buf=Buffer.concat([buf,Buffer.from(data)]);
+  if(buf.length<24)return;
+  if(buf[0]!==0)return ws.close();
+  const id=buf.subarray(1,17).toString('hex');if(UUID&&id!==UUID)return ws.close();
+  const addLen=buf[17];let off=18+addLen;if(buf.length<off+4)return;
+  const cmd=buf[off];const port=buf.readUInt16BE(off+1);const atyp=buf[off+3];off+=4;let host;
+  if(atyp===1){host=[...buf.subarray(off,off+4)].join('.');off+=4;}
+  else if(atyp===2){const l=buf[off];host=buf.subarray(off+1,off+1+l).toString();off+=1+l;}
+  else if(atyp===3){const p=[];for(let i=0;i<8;i++)p.push(buf.readUInt16BE(off+i*2).toString(16));host=p.join(':');off+=16;}
+  else return ws.close();
+  if(cmd!==1)return ws.close();
+  stage=1;const rest=buf.subarray(off);
+  tcp=net.connect({host,port},()=>{ws.send(Buffer.from([0,0]));if(rest.length)tcp.write(rest);});
+  tcp.on('data',d=>{if(ws.readyState===1)ws.send(d)});
+  tcp.on('error',()=>ws.close());tcp.on('close',()=>ws.close());ws.on('close',()=>tcp.destroy());
+ });});
+server.listen(PORT,'0.0.0.0',()=>console.log('listening',PORT));
