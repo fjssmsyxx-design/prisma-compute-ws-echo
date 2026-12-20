@@ -1,0 +1,21 @@
+name: unpack
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack prisma-harbor.zip into repo root
+        run: |
+          unzip -l prisma-harbor.zip
+          unzip -o prisma-harbor.zip
+          if [ -d prisma-harbor ]; then cp -a prisma-harbor/. . && rm -rf prisma-harbor; fi
+          rm -f prisma-harbor.zip .github/workflows/unpack.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Update with prisma-harbor contents"
+          git push
