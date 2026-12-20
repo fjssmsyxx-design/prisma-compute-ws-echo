@@ -27,6 +27,12 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === '/test') {
+    const html = '<!doctype html><meta charset="utf-8"><title>WS echo test</title><pre id="log">connecting...</pre><script>var log=document.getElementById("log");var ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws");ws.onopen=function(){log.textContent+="\nopen";ws.send("ping-prisma");};ws.onmessage=function(e){log.textContent+="\nmessage: "+e.data;};ws.onerror=function(){log.textContent+="\nerror";};ws.onclose=function(e){log.textContent+="\nclose "+e.code;};</script>';
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(html);
+    return;
+  }
   sendJson(res, 404, { ok: false, error: 'not_found', path: url.pathname });
 });
 
